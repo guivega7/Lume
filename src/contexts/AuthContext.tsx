@@ -4,6 +4,8 @@ import axios from 'axios';
 
 interface User {
   email: string;
+  name?: string;
+  profileImage?: string;
 }
 
 interface AuthContextType {
@@ -11,28 +13,42 @@ interface AuthContextType {
   user: User | null;
   signIn: (data: any) => Promise<void>;
   signOut: () => void;
+  updateUser: (data: Partial<User>) => void;
+  loading: boolean; // Adicionado estado de loading
 }
 
 export const AuthContext = createContext({} as AuthContextType);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
+  const [loading, setLoading] = useState(true); // Inicializa como true
   const isAuthenticated = !!user;
 
   useEffect(() => {
-    const token = localStorage.getItem('lume.token');
-    const savedUser = localStorage.getItem('lume.user');
-
-    if (token && savedUser) {
-      setUser(JSON.parse(savedUser));
+    async function loadUserFromStorage() {
+      const token = localStorage.getItem('lume.token');
+      
+      if (token) {
+        try {
+          api.defaults.headers.common['Authorization'] = `Bearer ${token}`;
+          const userResponse = await api.get('/users/me');
+          const freshUser = userResponse.data;
+          setUser(freshUser);
+          localStorage.setItem('lume.user', JSON.stringify(freshUser));
+        } catch (err) {
+          console.error("Token inválido, limpando sessão:", err);
+          signOut(); // Limpa o localStorage se o token for inválido
+        }
+      }
+      setLoading(false);
     }
+    loadUserFromStorage();
   }, []);
 
   async function signIn({ email, password }: any) {
+    setLoading(true);
     try {
-      // Usando a URL base do ambiente ou localhost como fallback
       const baseURL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
-      // Remove /api se estiver presente na variável de ambiente, pois auth é na raiz
       const authURL = baseURL.replace(/\/api$/, '');
       
       const response = await axios.post(`${authURL}/auth/login`, {
@@ -41,18 +57,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
 
       const { token } = response.data;
-
       localStorage.setItem('lume.token', token);
-      localStorage.setItem('lume.user', JSON.stringify({ email }));
       
-      setUser({ email });
-      
-      // Configura o token no header padrão para requisições futuras imediatas
       api.defaults.headers.common['Authorization'] = `Bearer ${token}`;
+      
+      const userResponse = await api.get('/users/me');
+      const userData = userResponse.data;
+      localStorage.setItem('lume.user', JSON.stringify(userData));
+      
+      setUser(userData);
       
     } catch (error) {
       console.error(error);
       throw error;
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -60,10 +79,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem('lume.token');
     localStorage.removeItem('lume.user');
     setUser(null);
+    delete api.defaults.headers.common['Authorization'];
+  }
+
+  function updateUser(data: Partial<User>) {
+    if (user) {
+      const updatedUser = { ...user, ...data };
+      setUser(updatedUser);
+      localStorage.setItem('lume.user', JSON.stringify(updatedUser));
+    }
   }
 
   return (
-    <AuthContext.Provider value={{ isAuthenticated, user, signIn, signOut }}>
+    <AuthContext.Provider value={{ isAuthenticated, user, signIn, signOut, updateUser, loading }}>
       {children}
     </AuthContext.Provider>
   );

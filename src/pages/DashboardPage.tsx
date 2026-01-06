@@ -1,14 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { 
-  AreaChart, 
-  Area, 
+  ComposedChart, 
+  Line, 
+  Bar, 
   XAxis, 
   YAxis, 
   CartesianGrid, 
   Tooltip, 
-  ResponsiveContainer
+  Legend, 
+  ResponsiveContainer,
+  ReferenceLine
 } from 'recharts';
-import { ArrowUpRight, TrendingUp, Wallet } from 'lucide-react';
+import { ArrowUpRight, TrendingUp, Wallet, TrendingDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { api } from '@/services/api';
 
@@ -17,6 +20,12 @@ import { api } from '@/services/api';
 interface DailyMetric {
   date: string;
   total: number;
+}
+
+interface NetWorthData {
+  totalBalance: number;
+  totalAssets: number;
+  netWorth: number;
 }
 
 interface DashboardData {
@@ -29,6 +38,7 @@ interface DashboardData {
     totalAmount: number;
   }[];
   dailyExpenses: DailyMetric[];
+  netWorthData: NetWorthData;
 }
 
 interface Account {
@@ -58,8 +68,10 @@ export const DashboardPage = () => {
           api.get('/accounts')
         ]);
 
+        console.log("Dashboard Data (Raw):", dashboardResponse.data);
         setData(dashboardResponse.data);
 
+        // Manual calculation of total balance from accounts
         const accountsData: Account[] = accountsResponse.data;
         const total = accountsData.reduce((sum, account) => sum + account.currentBalance, 0);
         setTotalAssets(total);
@@ -82,12 +94,43 @@ export const DashboardPage = () => {
   const expense = data?.monthlyExpense || 0;
   const result = data?.monthlyResult || 0;
   const categories = data?.topCategoriesLastMonth || [];
-  const dailyExpenses = data?.dailyExpenses || [];
+  
+  // --- Chart Data Normalization (Fix for invisible chart) ---
+  const chartData = (data?.dailyExpenses || []).map(item => ({
+    name: item.date, // XAxis key (already formatted as dd/MM by backend)
+    value: item.total || 0 // Bar/Line key
+  }));
 
   // Improved logic for progress bars
   const maxFlow = Math.max(income, expense);
   const incomeBarPercentage = maxFlow > 0 ? (income / maxFlow) * 100 : 0;
   const expenseBarPercentage = maxFlow > 0 ? (expense / maxFlow) * 100 : 0;
+
+  const formatCurrency = (value: number) => 
+    value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+  // Custom Tooltip Component
+  const CustomTooltip = ({ active, payload, label }: any) => {
+    if (active && payload && payload.length) {
+      const currentValue = payload[0].value;
+
+      return (
+        <div className="bg-white p-4 border border-gray-100 shadow-lg rounded-xl min-w-[200px]">
+          <p className="text-sm font-medium text-gray-500 mb-2">{label}</p>
+          <div className="flex items-center justify-between text-sm">
+            <div className="flex items-center gap-2">
+              <div className="w-2 h-2 rounded-full bg-red-500" />
+              <span className="text-gray-600">Gasto:</span>
+            </div>
+            <span className="font-semibold text-gray-900">
+              {formatCurrency(currentValue)}
+            </span>
+          </div>
+        </div>
+      );
+    }
+    return null;
+  };
 
   return (
     <div className="space-y-6">
@@ -101,7 +144,7 @@ export const DashboardPage = () => {
               <h3 className="text-gray-500 text-sm font-medium mb-1">Ritmo de gastos (Últimos 30 dias)</h3>
               <div className="flex items-baseline gap-2">
                 <span className="text-3xl font-bold text-gray-900">
-                  R$ {expense.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                  {formatCurrency(expense)}
                 </span>
                 <span className="text-sm font-medium text-green-600 bg-green-50 px-2 py-0.5 rounded-full">
                   Total do Mês
@@ -114,47 +157,53 @@ export const DashboardPage = () => {
             </div>
           </div>
           
-          <div className="h-[200px] w-full mt-4">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={dailyExpenses} margin={{ top: 10, right: 0, left: -20, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="colorTotal" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.1}/>
-                    <stop offset="95%" stopColor="#3b82f6" stopOpacity={0}/>
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f3f4f6" />
-                <XAxis 
-                  dataKey="date" 
-                  axisLine={false} 
-                  tickLine={false} 
-                  tick={{ fill: '#9ca3af', fontSize: 12 }} 
-                  dy={10}
-                  tickFormatter={(dateStr) => {
-                    const date = new Date(dateStr);
-                    return `${date.getDate().toString().padStart(2, '0')}/${(date.getMonth() + 1).toString().padStart(2, '0')}`;
-                  }}
-                />
-                <YAxis 
-                  axisLine={false} 
-                  tickLine={false} 
-                  tick={{ fill: '#9ca3af', fontSize: 12 }} 
-                />
-                <Tooltip 
-                  contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
-                  labelFormatter={(dateStr) => new Date(dateStr).toLocaleDateString('pt-BR')}
-                  formatter={(value: number) => [`R$ ${value.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`, 'Gasto']}
-                />
-                <Area 
-                  type="monotone" 
-                  dataKey="total" 
-                  stroke="#3b82f6" 
-                  strokeWidth={2} 
-                  fill="url(#colorTotal)" 
-                  name="Gasto Diário"
-                />
-              </AreaChart>
-            </ResponsiveContainer>
+          <div className="h-[300px] w-full mt-4">
+            {chartData.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart data={chartData} margin={{ top: 10, right: 0, left: -20, bottom: 0 }}>
+                  <CartesianGrid stroke="#f3f4f6" vertical={false} strokeDasharray="3 3" />
+                  <XAxis 
+                    dataKey="name" 
+                    axisLine={false} 
+                    tickLine={false} 
+                    tick={{ fill: '#9ca3af', fontSize: 12 }} 
+                    dy={10}
+                    minTickGap={30}
+                    // Removed tickFormatter to fix undefined/undefined error
+                  />
+                  <YAxis 
+                    axisLine={false} 
+                    tickLine={false} 
+                    tick={{ fill: '#9ca3af', fontSize: 12 }} 
+                  />
+                  <Tooltip 
+                    content={<CustomTooltip />}
+                    cursor={{ fill: '#f9fafb', opacity: 0.6 }}
+                  />
+                  <Bar 
+                    dataKey="value" 
+                    name="Gasto" 
+                    fill="#ef4444" 
+                    radius={[4, 4, 0, 0]} 
+                    barSize={20} 
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="value"
+                    name="Tendência"
+                    stroke="#f97316"
+                    strokeWidth={2}
+                    strokeDasharray="5 5"
+                    dot={false}
+                    activeDot={{ r: 5 }}
+                  />
+                </ComposedChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="h-full flex items-center justify-center text-gray-400 border-2 border-dashed border-gray-100 rounded-lg">
+                <p>Sem dados de gastos para exibir no período.</p>
+              </div>
+            )}
           </div>
         </Card>
 
@@ -169,12 +218,22 @@ export const DashboardPage = () => {
             </div>
             <div className="mb-6">
               <span className="text-3xl font-bold text-gray-900">
-                R$ {totalAssets.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                {formatCurrency(totalAssets)}
               </span>
               <div className="flex items-center gap-1 mt-1 text-sm text-green-600">
                 <ArrowUpRight size={16} />
                 <span className="font-medium">+0%</span>
                 <span className="text-gray-400 ml-1">vs mês anterior</span>
+              </div>
+            </div>
+            
+            <div className="space-y-2 pt-4 border-t border-gray-50">
+              <div className="flex justify-between text-xs">
+                <span className="text-gray-500 flex items-center gap-1">
+                  <div className="w-2 h-2 rounded-full bg-blue-500"></div>
+                  Contas
+                </span>
+                <span className="font-medium text-gray-700">{formatCurrency(totalAssets)}</span>
               </div>
             </div>
           </div>
@@ -197,7 +256,7 @@ export const DashboardPage = () => {
               <div className="flex justify-between text-sm mb-2">
                 <span className="text-gray-500">Receitas</span>
                 <span className="font-semibold text-gray-900">
-                  R$ {income.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                  {formatCurrency(income)}
                 </span>
               </div>
               <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
@@ -213,7 +272,7 @@ export const DashboardPage = () => {
               <div className="flex justify-between text-sm mb-2">
                 <span className="text-gray-500">Despesas</span>
                 <span className="font-semibold text-gray-900">
-                  R$ {expense.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                  {formatCurrency(expense)}
                 </span>
               </div>
               <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
@@ -229,7 +288,7 @@ export const DashboardPage = () => {
               <div className="flex justify-between items-center">
                 <span className="text-sm font-medium text-gray-500">Saldo do Mês</span>
                 <span className={cn("text-xl font-bold", result >= 0 ? "text-blue-600" : "text-red-600")}>
-                  R$ {result.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                  {formatCurrency(result)}
                 </span>
               </div>
             </div>
@@ -249,7 +308,6 @@ export const DashboardPage = () => {
                 const maxAmount = Math.max(...categories.map(c => c.totalAmount));
                 const percentage = (cat.totalAmount / maxAmount) * 100;
                 
-                // Colors array to cycle through
                 const colors = ['#3b82f6', '#f59e0b', '#10b981', '#8b5cf6', '#ef4444'];
                 const color = colors[index % colors.length];
 
@@ -258,7 +316,7 @@ export const DashboardPage = () => {
                     <div className="flex justify-between text-sm mb-1.5">
                       <span className="font-medium text-gray-700">{cat.categoryName}</span>
                       <span className="text-gray-900 font-semibold">
-                        R$ {cat.totalAmount.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                        {formatCurrency(cat.totalAmount)}
                       </span>
                     </div>
                     <div className="h-2 bg-gray-100 rounded-full overflow-hidden">

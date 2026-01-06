@@ -1,66 +1,135 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Plus, 
   Search, 
   Filter, 
   Trash2, 
   Pencil, 
-  Calendar
+  Calendar,
+  CheckSquare,
+  Square,
+  X,
+  Tags,
+  RefreshCw,
+  Utensils,
+  Car,
+  Home,
+  Gamepad2,
+  GraduationCap,
+  Briefcase,
+  PiggyBank,
+  ShoppingBag,
+  MoreHorizontal,
+  ArrowUpCircle,
+  ArrowDownCircle,
+  Wallet
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { TransactionModal } from '@/components/TransactionModal';
+import { BulkCategoryModal } from '@/components/BulkCategoryModal';
 import { api } from '@/services/api';
 import { toast } from 'sonner';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 // --- Types ---
 
 type TransactionType = 'INCOME' | 'EXPENSE';
 
 interface Category {
-  id?: number;
+  id: number;
   name: string;
-  icon?: string;
+  type: TransactionType;
 }
 
-interface Transaction {
+interface TransactionDTO {
   id: number;
   description: string;
-  category: Category | null;
-  date: string;
-  account: any;
   amount: number;
+  date: string;
   type: TransactionType;
+  accountName: string;
+  category: Category | null;
 }
 
 // --- Components ---
 
-const CategoryBadge = ({ categoryName }: { categoryName: string }) => {
-  let styles = "bg-gray-100 text-gray-700";
-  
-  if (categoryName === 'Trabalho') styles = "bg-blue-100 text-blue-700";
-  if (categoryName === 'Alimentação') styles = "bg-orange-100 text-orange-700";
-  if (categoryName === 'Lazer') styles = "bg-purple-100 text-purple-700";
-  if (categoryName === 'Transporte') styles = "bg-emerald-100 text-emerald-700";
-  if (categoryName === 'Moradia') styles = "bg-indigo-100 text-indigo-700";
+const Card = ({ children, className }: { children: React.ReactNode; className?: string }) => (
+  <div className={cn("bg-white rounded-xl border border-gray-100 shadow-sm p-6", className)}>
+    {children}
+  </div>
+);
+
+const CategoryIcon = ({ category }: { category: Category | null }) => {
+  if (!category) return <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-400"><Tags size={14} /></div>;
+
+  const name = category.name.toLowerCase();
+  let Icon = Tags;
+  let colorClass = "bg-slate-100 text-slate-600";
+
+  if (name.includes('aliment') || name.includes('restaurante') || name.includes('mercado')) { Icon = Utensils; colorClass = "bg-orange-100 text-orange-600"; }
+  else if (name.includes('transporte') || name.includes('uber') || name.includes('combustivel')) { Icon = Car; colorClass = "bg-blue-100 text-blue-600"; }
+  else if (name.includes('moradia') || name.includes('casa') || name.includes('aluguel')) { Icon = Home; colorClass = "bg-indigo-100 text-indigo-600"; }
+  else if (name.includes('lazer') || name.includes('cinema') || name.includes('jogos')) { Icon = Gamepad2; colorClass = "bg-purple-100 text-purple-600"; }
+  else if (name.includes('estudo') || name.includes('curso') || name.includes('livro')) { Icon = GraduationCap; colorClass = "bg-pink-100 text-pink-600"; }
+  else if (name.includes('salario') || name.includes('trabalho')) { Icon = Briefcase; colorClass = "bg-green-100 text-green-600"; }
+  else if (name.includes('investimento')) { Icon = PiggyBank; colorClass = "bg-emerald-100 text-emerald-600"; }
+  else if (name.includes('compra') || name.includes('shopping')) { Icon = ShoppingBag; colorClass = "bg-yellow-100 text-yellow-600"; }
 
   return (
-    <span className={cn("px-2.5 py-1 rounded-full text-xs font-medium", styles)}>
-      {categoryName}
-    </span>
+    <div className={cn("w-8 h-8 rounded-full flex items-center justify-center shadow-sm", colorClass)} title={category.name}>
+      <Icon size={14} />
+    </div>
   );
+};
+
+const isRecurringLike = (description: string) => {
+  const keywords = ['netflix', 'spotify', 'amazon', 'youtube', 'aluguel', 'condominio', 'internet', 'vivo', 'claro', 'tim', 'gympass', 'smartfit'];
+  return keywords.some(k => description.toLowerCase().includes(k));
 };
 
 export const TransactionsPage = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
+  const [transactions, setTransactions] = useState<TransactionDTO[]>([]);
   const [loading, setLoading] = useState(true);
+  const [transactionToEdit, setTransactionToEdit] = useState<any | undefined>(undefined);
+  
+  // Filters
+  const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth() + 1);
+  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
+  const [categories, setCategories] = useState<Category[]>([]);
+
+  // Bulk Selection
+  const [isSelectionMode, setIsSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+
+  // Fetch Categories
+  useEffect(() => {
+    api.get('/categories')
+      .then(res => setCategories(res.data))
+      .catch(err => console.error("Erro ao buscar categorias:", err));
+  }, []);
 
   // Fetch Transactions
   const fetchTransactions = async () => {
+    setLoading(true);
     try {
-      const response = await api.get('/transactions');
+      const params: any = {
+        month: selectedMonth,
+        year: selectedYear
+      };
+      if (selectedCategoryId) params.categoryId = selectedCategoryId;
+
+      const response = await api.get('/transactions', { params });
       setTransactions(response.data);
+      setSelectedIds(new Set()); // Reset selection on fetch
     } catch (error) {
       console.error("Erro ao buscar transações:", error);
       toast.error("Erro ao carregar transações.");
@@ -71,49 +140,145 @@ export const TransactionsPage = () => {
 
   useEffect(() => {
     fetchTransactions();
-  }, []);
+  }, [selectedMonth, selectedYear, selectedCategoryId]);
+
+  // Handlers
+  const handleEdit = (transaction: TransactionDTO) => {
+    setTransactionToEdit(transaction);
+    setIsModalOpen(true);
+  };
+
+  const handleCreate = () => {
+    setTransactionToEdit(undefined);
+    setIsModalOpen(true);
+  };
 
   const handleSaveTransaction = async (newTransactionData: any) => {
     try {
-      const payload = {
-        description: newTransactionData.description,
-        amount: newTransactionData.amount,
-        type: newTransactionData.type,
-        date: newTransactionData.date,
-        category: { name: newTransactionData.category },
-        account: newTransactionData.account
-      };
-
-      await api.post('/transactions', payload);
-      toast.success("Transação salva com sucesso!");
+      const payload = { ...newTransactionData };
+      if (transactionToEdit) {
+        await api.put(`/transactions/${transactionToEdit.id}`, payload);
+        toast.success("Transação atualizada!");
+      } else {
+        await api.post('/transactions', payload);
+        toast.success("Transação salva!");
+      }
       fetchTransactions();
     } catch (error) {
-      console.error("Erro ao salvar transação:", error);
       toast.error("Erro ao salvar transação.");
     }
   };
 
   const handleDelete = async (id: number) => {
-    if (!confirm("Tem certeza que deseja excluir esta transação?")) return;
-
+    if (!confirm("Tem certeza?")) return;
     try {
       await api.delete(`/transactions/${id}`);
       setTransactions(transactions.filter(t => t.id !== id));
       toast.success("Transação excluída.");
     } catch (error) {
-      console.error("Erro ao excluir transação:", error);
       toast.error("Erro ao excluir.");
     }
   };
 
-  // Filter transactions based on search
-  const filteredTransactions = transactions.filter(t => 
-    t.description.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    (t.category?.name || '').toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  // Bulk Handlers
+  const toggleSelectionMode = () => {
+    setIsSelectionMode(!isSelectionMode);
+    setSelectedIds(new Set());
+  };
+
+  const toggleSelect = (id: number) => {
+    const newSelected = new Set(selectedIds);
+    if (newSelected.has(id)) newSelected.delete(id);
+    else newSelected.add(id);
+    setSelectedIds(newSelected);
+  };
+
+  const toggleSelectAllGroup = (ids: number[]) => {
+    const newSelected = new Set(selectedIds);
+    const allSelected = ids.every(id => newSelected.has(id));
+    
+    ids.forEach(id => {
+      if (allSelected) newSelected.delete(id);
+      else newSelected.add(id);
+    });
+    setSelectedIds(newSelected);
+  };
+
+  const handleBulkDelete = async () => {
+    if (!confirm(`Excluir ${selectedIds.size} transações?`)) return;
+    try {
+      await Promise.all(Array.from(selectedIds).map(id => api.delete(`/transactions/${id}`)));
+      toast.success(`${selectedIds.size} transações excluídas.`);
+      fetchTransactions();
+      setIsSelectionMode(false);
+    } catch (error) {
+      toast.error("Erro ao excluir em massa.");
+    }
+  };
+
+  const handleBulkCategory = async (categoryId: number) => {
+    try {
+      await Promise.all(Array.from(selectedIds).map(id => {
+        const tx = transactions.find(t => t.id === id);
+        if (!tx) return Promise.resolve();
+        const payload = {
+          description: tx.description,
+          amount: tx.amount,
+          date: tx.date,
+          type: tx.type,
+          account: { id: 1 }, 
+          category: { id: categoryId }
+        };
+        return api.put(`/transactions/${id}`, payload).catch(() => {}); 
+      }));
+      toast.success("Categorias atualizadas.");
+      fetchTransactions();
+      setIsSelectionMode(false);
+    } catch (error) {
+      toast.error("Erro ao atualizar categorias.");
+    }
+  };
+
+  // Memoized calculation
+  const { groupedTransactions, summary } = useMemo(() => {
+    const filtered = transactions.filter(t => 
+      t.description.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      t.amount.toString().includes(searchTerm)
+    );
+
+    const summary = filtered.reduce((acc, tx) => {
+      if (tx.type === 'INCOME') acc.income += tx.amount;
+      else acc.expense += tx.amount;
+      return acc;
+    }, { income: 0, expense: 0 });
+
+    const grouped = filtered.reduce((acc, tx) => {
+      const date = tx.date;
+      if (!acc[date]) acc[date] = [];
+      acc[date].push(tx);
+      return acc;
+    }, {} as Record<string, TransactionDTO[]>);
+
+    return { groupedTransactions: grouped, summary };
+  }, [transactions, searchTerm]);
+
+  const formatCurrency = (value: number) => 
+    value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+  const getRelativeDate = (dateStr: string) => {
+    const today = new Date();
+    const yesterday = new Date(today);
+    yesterday.setDate(yesterday.getDate() - 1);
+    const txDate = new Date(dateStr);
+
+    if (txDate.toDateString() === today.toDateString()) return "Hoje";
+    if (txDate.toDateString() === yesterday.toDateString()) return "Ontem";
+    
+    return new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'long' }).format(txDate);
+  };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-20">
       {/* Header & Actions */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
@@ -121,44 +286,112 @@ export const TransactionsPage = () => {
           <p className="text-sm text-gray-500 mt-1">Gerencie suas entradas e saídas</p>
         </div>
         
-        <div className="flex items-center gap-3 w-full sm:w-auto">
-          {/* Month Filter */}
-          <div className="relative hidden sm:block">
-            <select className="appearance-none bg-white border border-gray-200 text-gray-700 py-2 pl-4 pr-10 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent cursor-pointer">
-              <option>Março 2024</option>
-              <option>Fevereiro 2024</option>
-              <option>Janeiro 2024</option>
+        <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
+          {/* Filters */}
+          <div className="relative">
+            <select 
+              className="appearance-none bg-white border border-gray-200 text-gray-700 py-2 pl-4 pr-10 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent cursor-pointer shadow-sm"
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(parseInt(e.target.value))}
+            >
+              {Array.from({ length: 12 }, (_, i) => i + 1).map(m => (
+                <option key={m} value={m}>{new Date(0, m - 1).toLocaleString('pt-BR', { month: 'long' })}</option>
+              ))}
             </select>
             <Calendar className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" size={16} />
           </div>
 
-          {/* Category Filter */}
-          <div className="relative hidden sm:block">
-            <select className="appearance-none bg-white border border-gray-200 text-gray-700 py-2 pl-4 pr-10 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent cursor-pointer">
-              <option>Todas Categorias</option>
-              <option>Alimentação</option>
-              <option>Transporte</option>
-              <option>Lazer</option>
+           <div className="relative">
+            <select 
+              className="appearance-none bg-white border border-gray-200 text-gray-700 py-2 pl-4 pr-8 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent cursor-pointer shadow-sm"
+              value={selectedYear}
+              onChange={(e) => setSelectedYear(parseInt(e.target.value))}
+            >
+              <option value={2023}>2023</option>
+              <option value={2024}>2024</option>
+              <option value={2025}>2025</option>
+              <option value={2026}>2026</option>
+            </select>
+          </div>
+
+          <div className="relative">
+            <select 
+              className="appearance-none bg-white border border-gray-200 text-gray-700 py-2 pl-4 pr-10 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent cursor-pointer max-w-[150px] shadow-sm"
+              value={selectedCategoryId}
+              onChange={(e) => setSelectedCategoryId(e.target.value)}
+            >
+              <option value="">Todas Categorias</option>
+              {categories.map(cat => (
+                <option key={cat.id} value={cat.id}>{cat.name}</option>
+              ))}
             </select>
             <Filter className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" size={16} />
           </div>
 
           <button 
-            onClick={() => setIsModalOpen(true)}
-            className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors shadow-sm w-full sm:w-auto justify-center"
+            onClick={toggleSelectionMode}
+            className={cn(
+              "flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors border shadow-sm",
+              isSelectionMode 
+                ? "bg-blue-50 text-blue-600 border-blue-200" 
+                : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50"
+            )}
+          >
+            {isSelectionMode ? <CheckSquare size={18} /> : <Square size={18} />}
+            {isSelectionMode ? 'Cancelar' : 'Selecionar'}
+          </button>
+
+          <button 
+            onClick={handleCreate}
+            className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors shadow-sm ml-auto sm:ml-0"
           >
             <Plus size={18} />
-            Nova Transação
+            Nova
           </button>
         </div>
       </div>
 
-      {/* Main Content Card */}
-      <div className="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
+      {/* Summary Cards (Widgets) */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <Card className="flex items-center gap-4">
+          <div className="w-10 h-10 rounded-full bg-green-50 flex items-center justify-center text-green-600">
+            <ArrowUpCircle size={20} />
+          </div>
+          <div>
+            <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Entradas</p>
+            <p className="text-xl font-bold text-gray-900">{formatCurrency(summary.income)}</p>
+          </div>
+        </Card>
+
+        <Card className="flex items-center gap-4">
+          <div className="w-10 h-10 rounded-full bg-red-50 flex items-center justify-center text-red-600">
+            <ArrowDownCircle size={20} />
+          </div>
+          <div>
+            <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Saídas</p>
+            <p className="text-xl font-bold text-gray-900">{formatCurrency(summary.expense)}</p>
+          </div>
+        </Card>
+
+        <Card className="flex items-center gap-4">
+          <div className="w-10 h-10 rounded-full bg-blue-50 flex items-center justify-center text-blue-600">
+            <Wallet size={20} />
+          </div>
+          <div>
+            <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Líquido</p>
+            <p className={cn("text-xl font-bold", (summary.income - summary.expense) >= 0 ? "text-blue-600" : "text-red-600")}>
+              {formatCurrency(summary.income - summary.expense)}
+            </p>
+          </div>
+        </Card>
+      </div>
+
+      {/* Main Content */}
+      <Card className="overflow-hidden p-0">
         
         {/* Search Bar */}
-        <div className="p-4 border-b border-gray-100 flex items-center gap-3">
-          <div className="relative flex-1 max-w-md">
+        <div className="p-4 border-b border-gray-100">
+          <div className="relative max-w-md">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
             <input 
               type="text" 
@@ -172,85 +405,157 @@ export const TransactionsPage = () => {
 
         {/* Table */}
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-gray-50 text-gray-500 font-medium border-b border-gray-100">
-              <tr>
-                <th className="px-6 py-4 w-[40%]">Descrição</th>
-                <th className="px-6 py-4">Categoria</th>
-                <th className="px-6 py-4">Data</th>
-                <th className="px-6 py-4">Conta</th>
-                <th className="px-6 py-4 text-right">Valor</th>
-                <th className="px-6 py-4 w-10"></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {loading ? (
-                <tr>
-                  <td colSpan={6} className="px-6 py-12 text-center text-gray-500">
-                    Carregando transações...
-                  </td>
-                </tr>
-              ) : filteredTransactions.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-6 py-12 text-center text-gray-500">
-                    Nenhuma transação encontrada.
-                  </td>
-                </tr>
-              ) : (
-                filteredTransactions.map((transaction) => (
-                  <tr key={transaction.id} className="hover:bg-gray-50/80 transition-colors group">
-                    <td className="px-6 py-4">
-                      <p className="font-medium text-gray-900">{transaction.description}</p>
-                    </td>
-                    <td className="px-6 py-4">
-                      <CategoryBadge categoryName={transaction.category?.name || 'Sem Categoria'} />
-                    </td>
-                    <td className="px-6 py-4 text-gray-500">
-                      {new Date(transaction.date).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}
-                    </td>
-                    <td className="px-6 py-4 text-gray-500">
-                      {transaction.account ? transaction.account.name : '-'}
-                    </td>
-                    <td className="px-6 py-4 text-right font-medium">
-                      <span className={transaction.type === 'INCOME' ? 'text-green-600' : 'text-red-600'}>
-                        {transaction.type === 'INCOME' ? '+' : '-'} R$ {transaction.amount.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 text-right">
-                      <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <button className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors">
-                          <Pencil size={16} />
-                        </button>
+          {loading ? (
+            <div className="px-6 py-12 text-center text-gray-500">Carregando transações...</div>
+          ) : Object.keys(groupedTransactions).length === 0 ? (
+            <div className="px-6 py-12 text-center text-gray-500">Nenhuma transação encontrada neste período.</div>
+          ) : (
+            Object.entries(groupedTransactions).map(([date, transactionsOnDate]) => {
+              const dailyTotal = transactionsOnDate.reduce((acc, tx) => acc + (tx.type === 'INCOME' ? tx.amount : -tx.amount), 0);
+              const allSelected = transactionsOnDate.every(tx => selectedIds.has(tx.id));
+              
+              return (
+                <div key={date} className="border-b border-gray-50 last:border-0">
+                  {/* Group Header */}
+                  <div className="bg-white px-6 py-3 flex items-center justify-between border-b border-gray-50">
+                    <div className="flex items-center gap-4">
+                      {isSelectionMode && (
                         <button 
-                          onClick={() => handleDelete(transaction.id)}
-                          className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors"
+                          onClick={() => toggleSelectAllGroup(transactionsOnDate.map(t => t.id))}
+                          className="text-gray-400 hover:text-blue-600 transition-colors"
                         >
-                          <Trash2 size={16} />
+                          {allSelected ? <CheckSquare size={18} className="text-blue-600" /> : <Square size={18} />}
                         </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-        
-        {/* Pagination */}
-        <div className="px-6 py-4 border-t border-gray-100 flex items-center justify-between text-sm text-gray-500">
-          <span>Mostrando {filteredTransactions.length} resultados</span>
-          <div className="flex gap-2">
-            <button className="px-3 py-1 border border-gray-200 rounded hover:bg-gray-50 disabled:opacity-50" disabled>Anterior</button>
-            <button className="px-3 py-1 border border-gray-200 rounded hover:bg-gray-50">Próximo</button>
-          </div>
-        </div>
-      </div>
+                      )}
+                      <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider">{getRelativeDate(date)}</h3>
+                    </div>
+                    <div className="text-xs font-medium text-gray-400">
+                      Saldo: <span className={cn(dailyTotal >= 0 ? "text-gray-600" : "text-red-500")}>{formatCurrency(dailyTotal)}</span>
+                    </div>
+                  </div>
 
-      {/* Modal */}
+                  <table className="w-full text-left text-sm table-fixed">
+                    <tbody className="divide-y divide-gray-50">
+                      {transactionsOnDate.map((transaction) => {
+                        const isSelected = selectedIds.has(transaction.id);
+                        return (
+                          <tr 
+                            key={transaction.id} 
+                            className={cn(
+                              "transition-all group cursor-pointer hover:bg-gray-50",
+                              isSelected ? "bg-blue-50/60" : ""
+                            )}
+                            onClick={() => isSelectionMode && toggleSelect(transaction.id)}
+                          >
+                            <td className="px-6 py-4 w-14 align-middle">
+                              {isSelectionMode && (
+                                <div className={cn("text-gray-300 transition-colors", isSelected && "text-blue-600")}>
+                                  {isSelected ? <CheckSquare size={18} /> : <Square size={18} />}
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-2 py-4 w-14 align-middle">
+                              <CategoryIcon category={transaction.category} />
+                            </td>
+                            <td className="px-4 py-4 align-middle">
+                              <div className="flex items-center gap-2 mb-0.5">
+                                <p className="text-sm font-semibold text-gray-900 truncate">{transaction.description}</p>
+                                {isRecurringLike(transaction.description) && (
+                                  <RefreshCw size={12} className="text-gray-400 flex-shrink-0" title="Recorrente" />
+                                )}
+                              </div>
+                              <div className="flex items-center gap-2 text-xs text-gray-500">
+                                <span>{transaction.category?.name || 'Geral'}</span>
+                                <span>•</span>
+                                <span>{transaction.accountName}</span>
+                              </div>
+                            </td>
+                            <td className="px-6 py-4 text-right font-bold w-32 align-middle">
+                              <span className={cn(
+                                transaction.type === 'INCOME' ? "text-green-600" : "text-red-600"
+                              )}>
+                                {transaction.type === 'INCOME' ? '+' : '-'} {formatCurrency(transaction.amount)}
+                              </span>
+                            </td>
+                            <td className="px-6 py-4 w-16 text-right align-middle">
+                              {!isSelectionMode && (
+                                <DropdownMenu>
+                                  <DropdownMenuTrigger asChild>
+                                    <button className="p-2 text-gray-300 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors outline-none opacity-0 group-hover:opacity-100">
+                                      <MoreHorizontal size={18} />
+                                    </button>
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent align="end" className="w-40">
+                                    <DropdownMenuItem onClick={() => handleEdit(transaction)} className="cursor-pointer font-medium">
+                                      <Pencil className="mr-2 h-4 w-4" />
+                                      <span>Editar</span>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem onClick={() => handleDelete(transaction.id)} className="cursor-pointer text-red-600 focus:text-red-600 focus:bg-red-50 font-medium">
+                                      <Trash2 className="mr-2 h-4 w-4" />
+                                      <span>Excluir</span>
+                                    </DropdownMenuItem>
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )
+            })
+          )}
+        </div>
+      </Card>
+
+      {/* Floating Bulk Actions Bar */}
+      {isSelectionMode && selectedIds.size > 0 && (
+        <div className="fixed bottom-8 left-1/2 -translate-x-1/2 bg-gray-900 text-white shadow-xl rounded-full px-6 py-3 flex items-center gap-6 z-50 animate-in slide-in-from-bottom-6 duration-300">
+          <span className="text-sm font-medium border-r border-gray-700 pr-6">
+            {selectedIds.size} selecionados
+          </span>
+          
+          <div className="flex items-center gap-4">
+            <button 
+              onClick={() => setIsBulkModalOpen(true)}
+              className="flex items-center gap-2 text-sm font-medium hover:text-blue-400 transition-colors"
+            >
+              <Tags size={16} />
+              Mudar Categoria
+            </button>
+            
+            <button 
+              onClick={handleBulkDelete}
+              className="flex items-center gap-2 text-sm font-medium hover:text-red-400 transition-colors"
+            >
+              <Trash2 size={16} />
+              Excluir
+            </button>
+          </div>
+
+          <button 
+            onClick={toggleSelectionMode}
+            className="ml-2 p-1 rounded-full hover:bg-gray-800 text-gray-400 hover:text-white transition-colors"
+          >
+            <X size={18} />
+          </button>
+        </div>
+      )}
+
+      {/* Modals */}
       <TransactionModal 
         isOpen={isModalOpen} 
         onClose={() => setIsModalOpen(false)}
         onSave={handleSaveTransaction}
+        transactionToEdit={transactionToEdit}
+      />
+
+      <BulkCategoryModal 
+        isOpen={isBulkModalOpen}
+        onClose={() => setIsBulkModalOpen(false)}
+        onSave={handleBulkCategory}
       />
     </div>
   );

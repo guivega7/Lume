@@ -1,13 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Trash2, Wallet, Building2 } from 'lucide-react';
+import { Plus, Trash2, Wallet, Building2, MoreHorizontal, Pencil } from 'lucide-react';
 import { api } from '@/services/api';
 import { cn } from '@/lib/utils';
 import { AccountModal } from '@/components/AccountModal';
+import { toast } from 'sonner';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 interface Account {
   id: number;
   name: string;
   bank: string;
+  initialBalance: number;
   currentBalance: number;
 }
 
@@ -15,6 +23,7 @@ export const AccountsPage = () => {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [accountToEdit, setAccountToEdit] = useState<Account | undefined>(undefined);
 
   const fetchAccounts = async () => {
     try {
@@ -22,6 +31,7 @@ export const AccountsPage = () => {
       setAccounts(response.data);
     } catch (error) {
       console.error("Erro ao buscar contas:", error);
+      toast.error("Erro ao carregar contas.");
     } finally {
       setLoading(false);
     }
@@ -31,15 +41,28 @@ export const AccountsPage = () => {
     fetchAccounts();
   }, []);
 
+  const handleEdit = (account: Account) => {
+    setAccountToEdit(account);
+    setIsModalOpen(true);
+  };
+
+  const handleCreate = () => {
+    setAccountToEdit(undefined);
+    setIsModalOpen(true);
+  };
+
   const handleDelete = async (id: number) => {
-    if (!confirm("Tem certeza? Isso não apagará as transações, mas desvinculará a conta.")) return;
+    if (!confirm("Tem certeza? Todas as transações vinculadas a esta conta serão desassociadas.")) return;
     try {
-      // Backend needs DELETE endpoint for accounts, assuming it exists or will be created
-      // For now, let's just simulate UI removal if backend endpoint is not ready
-      // await api.delete(`/accounts/${id}`); 
-      alert("Funcionalidade de excluir conta ainda não implementada no backend (opcional).");
-    } catch (error) {
-      console.error("Erro ao excluir conta:", error);
+      await api.delete(`/accounts/${id}`);
+      setAccounts(accounts.filter(acc => acc.id !== id));
+      toast.success("Conta excluída com sucesso.");
+    } catch (error: any) {
+      if (error.response?.status === 409) {
+        toast.error("Não é possível excluir: existem transações vinculadas.");
+      } else {
+        toast.error("Erro ao excluir conta.");
+      }
     }
   };
 
@@ -51,7 +74,7 @@ export const AccountsPage = () => {
           <p className="text-sm text-gray-500 mt-1">Gerencie seus saldos e instituições</p>
         </div>
         <button 
-          onClick={() => setIsModalOpen(true)}
+          onClick={handleCreate}
           className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors shadow-sm"
         >
           <Plus size={18} />
@@ -69,7 +92,7 @@ export const AccountsPage = () => {
           <h3 className="text-gray-900 font-medium mb-1">Nenhuma conta cadastrada</h3>
           <p className="text-gray-500 text-sm mb-4">Adicione suas contas bancárias para controlar o saldo.</p>
           <button 
-            onClick={() => setIsModalOpen(true)}
+            onClick={handleCreate}
             className="text-blue-600 font-medium text-sm hover:underline"
           >
             Cadastrar primeira conta
@@ -89,13 +112,24 @@ export const AccountsPage = () => {
                     <p className="text-xs text-gray-500">{account.bank}</p>
                   </div>
                 </div>
-                {/* Delete Button (Hidden by default, shown on hover) */}
-                {/* <button 
-                  onClick={() => handleDelete(account.id)}
-                  className="text-gray-300 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-all"
-                >
-                  <Trash2 size={18} />
-                </button> */}
+                
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button className="p-1 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-md transition-colors outline-none">
+                      <MoreHorizontal size={18} />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onClick={() => handleEdit(account)} className="cursor-pointer">
+                      <Pencil className="mr-2 h-4 w-4" />
+                      <span>Editar</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => handleDelete(account.id)} className="cursor-pointer text-red-600 focus:text-red-600 focus:bg-red-50">
+                      <Trash2 className="mr-2 h-4 w-4" />
+                      <span>Excluir</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
               
               <div>
@@ -116,6 +150,7 @@ export const AccountsPage = () => {
         isOpen={isModalOpen} 
         onClose={() => setIsModalOpen(false)} 
         onSave={fetchAccounts} 
+        accountToEdit={accountToEdit}
       />
     </div>
   );

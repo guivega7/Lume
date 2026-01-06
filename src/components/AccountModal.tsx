@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X } from 'lucide-react';
 import { api } from '@/services/api';
 import { toast } from 'sonner';
@@ -7,13 +7,28 @@ interface AccountModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSave: () => void;
+  accountToEdit?: any;
 }
 
-export const AccountModal = ({ isOpen, onClose, onSave }: AccountModalProps) => {
+export const AccountModal = ({ isOpen, onClose, onSave, accountToEdit }: AccountModalProps) => {
   const [name, setName] = useState('');
   const [bank, setBank] = useState('');
   const [initialBalance, setInitialBalance] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      if (accountToEdit) {
+        setName(accountToEdit.name);
+        setBank(accountToEdit.bank);
+        setInitialBalance(accountToEdit.initialBalance);
+      } else {
+        setName('');
+        setBank('');
+        setInitialBalance('');
+      }
+    }
+  }, [isOpen, accountToEdit]);
 
   if (!isOpen) return null;
 
@@ -21,21 +36,25 @@ export const AccountModal = ({ isOpen, onClose, onSave }: AccountModalProps) => 
     e.preventDefault();
     setLoading(true);
     try {
-      await api.post('/accounts', {
+      const payload = {
         name,
         bank,
         initialBalance: parseFloat(initialBalance) || 0,
         type: 'CHECKING' // Default
-      });
-      toast.success("Conta criada com sucesso!");
+      };
+
+      if (accountToEdit) {
+        await api.put(`/accounts/${accountToEdit.id}`, payload);
+        toast.success("Conta atualizada!");
+      } else {
+        await api.post('/accounts', payload);
+        toast.success("Conta criada com sucesso!");
+      }
       onSave();
       onClose();
-      setName('');
-      setBank('');
-      setInitialBalance('');
     } catch (error) {
-      console.error("Erro ao criar conta:", error);
-      toast.error("Erro ao criar conta.");
+      console.error("Erro ao salvar conta:", error);
+      toast.error("Erro ao salvar conta.");
     } finally {
       setLoading(false);
     }
@@ -47,7 +66,9 @@ export const AccountModal = ({ isOpen, onClose, onSave }: AccountModalProps) => 
       
       <div className="relative bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-          <h2 className="text-lg font-semibold text-gray-900">Nova Conta</h2>
+          <h2 className="text-lg font-semibold text-gray-900">
+            {accountToEdit ? 'Editar Conta' : 'Nova Conta'}
+          </h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-500 hover:bg-gray-100 p-1 rounded-full transition-colors">
             <X size={20} />
           </button>
@@ -119,7 +140,7 @@ export const AccountModal = ({ isOpen, onClose, onSave }: AccountModalProps) => 
               disabled={loading}
               className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-70"
             >
-              {loading ? 'Salvando...' : 'Criar Conta'}
+              {loading ? 'Salvando...' : 'Salvar'}
             </button>
           </div>
         </form>

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useContext } from 'react';
 import { 
   LayoutDashboard, 
   ArrowRightLeft, 
@@ -13,10 +13,12 @@ import {
   Crown,
   Bell,
   User,
-  Sparkles
+  Sparkles,
+  Target
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Link, useLocation } from 'react-router-dom';
+import { AuthContext } from '@/contexts/AuthContext';
 
 interface NavItemProps {
   icon: React.ElementType;
@@ -53,6 +55,13 @@ interface AppShellProps {
 }
 
 export const AppShell = ({ children, title = "Dashboard" }: AppShellProps) => {
+  const { user } = useContext(AuthContext);
+
+  const getInitials = (name: string | undefined) => {
+    if (!name) return '?';
+    return name.split(' ').map(n => n[0]).join('').toUpperCase().substring(0, 2);
+  };
+
   return (
     <div className="flex min-h-screen bg-gray-50">
       {/* Sidebar */}
@@ -81,6 +90,7 @@ export const AppShell = ({ children, title = "Dashboard" }: AppShellProps) => {
           <div className="mt-6 mb-2 px-3 text-xs font-semibold text-gray-400 uppercase tracking-wider">
             Gestão
           </div>
+          <NavItem icon={Target} label="Metas de Gastos" to="/budgets" />
           <NavItem icon={Repeat} label="Recorrentes" to="/recurring" />
           <NavItem icon={Tags} label="Categorias" to="/categories" />
           <NavItem icon={FileBarChart} label="Relatórios" to="/reports" />
@@ -120,10 +130,14 @@ export const AppShell = ({ children, title = "Dashboard" }: AppShellProps) => {
             
             <button className="flex items-center gap-3 hover:bg-gray-50 p-1.5 pr-3 rounded-full transition-colors border border-transparent hover:border-gray-200">
               <div className="w-8 h-8 bg-gray-200 rounded-full flex items-center justify-center overflow-hidden">
-                <User size={18} className="text-gray-500" />
+                {user?.profileImage ? (
+                  <img src={user.profileImage} alt="Avatar" className="w-full h-full object-cover" />
+                ) : (
+                  <User size={18} className="text-gray-500" />
+                )}
               </div>
               <div className="text-left hidden sm:block">
-                <p className="text-sm font-medium text-gray-700 leading-none">Guilherme</p>
+                <p className="text-sm font-medium text-gray-700 leading-none">{user?.name || 'Usuário'}</p>
                 <p className="text-xs text-gray-500 mt-0.5">Admin</p>
               </div>
             </button>

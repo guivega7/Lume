@@ -2,11 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { X, ArrowUpCircle, ArrowDownCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { api } from '@/services/api';
+import { toast } from 'sonner';
 
 interface TransactionModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSave: (transaction: any) => void;
+  transactionToEdit?: any;
 }
 
 type TransactionType = 'INCOME' | 'EXPENSE';
@@ -16,52 +18,80 @@ interface Account {
   name: string;
 }
 
-export const TransactionModal = ({ isOpen, onClose, onSave }: TransactionModalProps) => {
+interface Category {
+  id: number;
+  name: string;
+  type: TransactionType;
+}
+
+export const TransactionModal = ({ isOpen, onClose, onSave, transactionToEdit }: TransactionModalProps) => {
   const [type, setType] = useState<TransactionType>('EXPENSE');
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
-  const [category, setCategory] = useState('');
+  const [categoryId, setCategoryId] = useState('');
   const [date, setDate] = useState('');
   const [accountId, setAccountId] = useState('');
+  
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
 
   // Reset form when modal opens
   useEffect(() => {
     if (isOpen) {
-      setType('EXPENSE');
-      setDescription('');
-      setAmount('');
-      setCategory('');
-      setDate(new Date().toISOString().split('T')[0]); // Today's date
-      setAccountId('');
-      
-      // Fetch accounts to populate select
+      // Fetch accounts
       api.get('/accounts')
         .then(res => {
           setAccounts(res.data);
-          // Auto-select first account if available
-          if (res.data.length > 0) {
-            setAccountId(res.data[0].id.toString());
-          }
+          if (!transactionToEdit && res.data.length > 0) setAccountId(res.data[0].id.toString());
         })
         .catch(err => console.error("Erro ao buscar contas:", err));
+
+      // Fetch categories
+      api.get('/categories')
+        .then(res => setCategories(res.data))
+        .catch(err => console.error("Erro ao buscar categorias:", err));
+
+      if (transactionToEdit) {
+        setType(transactionToEdit.type);
+        setDescription(transactionToEdit.description);
+        setAmount(transactionToEdit.amount);
+        setCategoryId(transactionToEdit.category?.id || '');
+        setDate(transactionToEdit.date);
+        setAccountId(transactionToEdit.account?.id || '');
+      } else {
+        setType('EXPENSE');
+        setDescription('');
+        setAmount('');
+        setCategoryId('');
+        setDate(new Date().toISOString().split('T')[0]); // Today's date
+        setAccountId('');
+      }
     }
-  }, [isOpen]);
+  }, [isOpen, transactionToEdit]);
 
   if (!isOpen) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    
+    if (!accountId) {
+      toast.error("Selecione uma conta.");
+      return;
+    }
+
     onSave({
       description,
       amount: parseFloat(amount),
       type,
-      category,
+      category: categoryId ? { id: parseInt(categoryId) } : null,
       date,
-      account: { id: parseInt(accountId) } // Send account object with ID
+      account: { id: parseInt(accountId) }
     });
     onClose();
   };
+
+  // Filter categories by selected type
+  const filteredCategories = categories.filter(cat => cat.type === type);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-0">
@@ -76,7 +106,9 @@ export const TransactionModal = ({ isOpen, onClose, onSave }: TransactionModalPr
         
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-          <h2 className="text-lg font-semibold text-gray-900">Nova Transação</h2>
+          <h2 className="text-lg font-semibold text-gray-900">
+            {transactionToEdit ? 'Editar Transação' : 'Nova Transação'}
+          </h2>
           <button 
             onClick={onClose}
             className="text-gray-400 hover:text-gray-500 hover:bg-gray-100 p-1 rounded-full transition-colors"
@@ -92,7 +124,7 @@ export const TransactionModal = ({ isOpen, onClose, onSave }: TransactionModalPr
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
-                onClick={() => setType('INCOME')}
+                onClick={() => { setType('INCOME'); setCategoryId(''); }}
                 className={cn(
                   "flex items-center justify-center gap-2 py-3 px-4 rounded-lg border transition-all",
                   type === 'INCOME' 
@@ -106,7 +138,7 @@ export const TransactionModal = ({ isOpen, onClose, onSave }: TransactionModalPr
               
               <button
                 type="button"
-                onClick={() => setType('EXPENSE')}
+                onClick={() => { setType('EXPENSE'); setCategoryId(''); }}
                 className={cn(
                   "flex items-center justify-center gap-2 py-3 px-4 rounded-lg border transition-all",
                   type === 'EXPENSE' 
@@ -169,23 +201,22 @@ export const TransactionModal = ({ isOpen, onClose, onSave }: TransactionModalPr
             </div>
 
             <div className="grid grid-cols-2 gap-4">
-              {/* Category */}
+              {/* Category Selection (Dynamic) */}
               <div>
                 <label className="block text-xs font-medium text-gray-700 mb-1.5">Categoria</label>
                 <select
-                  required
                   className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow appearance-none"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
+                  value={categoryId}
+                  onChange={(e) => setCategoryId(e.target.value)}
                 >
-                  <option value="" disabled>Selecione</option>
-                  <option value="Alimentação">Alimentação</option>
-                  <option value="Transporte">Transporte</option>
-                  <option value="Lazer">Lazer</option>
-                  <option value="Moradia">Moradia</option>
-                  <option value="Trabalho">Trabalho</option>
-                  <option value="Outros">Outros</option>
+                  <option value="">Sem Categoria</option>
+                  {filteredCategories.map(cat => (
+                    <option key={cat.id} value={cat.id}>{cat.name}</option>
+                  ))}
                 </select>
+                {filteredCategories.length === 0 && (
+                  <p className="text-[10px] text-gray-400 mt-1">Nenhuma categoria deste tipo.</p>
+                )}
               </div>
 
               {/* Date */}
