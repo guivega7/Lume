@@ -26,6 +26,28 @@ interface NetWorthData {
   totalBalance: number;
   totalAssets: number;
   netWorth: number;
+  percentageChange: number;
+}
+
+interface TopCategory {
+  categoryName: string;
+  totalAmount: number;
+}
+
+interface Transaction {
+  id: number;
+  description: string;
+  amount: number;
+  date: string;
+  type: 'INCOME' | 'EXPENSE';
+  category: { name: string } | null;
+}
+
+interface Recurring {
+  id: number;
+  description: string;
+  amount: number;
+  dueDay: number;
 }
 
 interface DashboardData {
@@ -33,12 +55,11 @@ interface DashboardData {
   monthlyExpense: number;
   monthlyResult: number;
   recentTransactions: any[];
-  topCategoriesLastMonth: {
-    categoryName: string;
-    totalAmount: number;
-  }[];
+  topCategories: TopCategory[];
   dailyExpenses: DailyMetric[];
   netWorthData: NetWorthData;
+  totalSpentCurrentMonth: number;
+  upcomingExpenses: Recurring[];
 }
 
 interface Account {
@@ -93,13 +114,20 @@ export const DashboardPage = () => {
   const income = data?.monthlyIncome || 0;
   const expense = data?.monthlyExpense || 0;
   const result = data?.monthlyResult || 0;
-  const categories = data?.topCategoriesLastMonth || [];
+  const categories = data?.topCategories || [];
   
-  // --- Chart Data Normalization (Fix for invisible chart) ---
+  // Chart Data Normalization (Fix for invisible chart)
   const chartData = (data?.dailyExpenses || []).map(item => ({
     name: item.date, // XAxis key (already formatted as dd/MM by backend)
     value: item.total || 0 // Bar/Line key
   }));
+
+  // Net Worth Logic
+  // We use the backend netWorthData which sums accounts + assets correctly now
+  const netWorth = data?.netWorthData?.netWorth || 0;
+  const totalBalance = data?.netWorthData?.totalBalance || 0;
+  const totalAssetsValue = data?.netWorthData?.totalAssets || 0;
+  const netWorthChange = data?.netWorthData?.percentageChange || 0;
 
   // Improved logic for progress bars
   const maxFlow = Math.max(income, expense);
@@ -108,6 +136,12 @@ export const DashboardPage = () => {
 
   const formatCurrency = (value: number) => 
     value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+  const formatDate = (dateStr: string) => {
+    if (!dateStr) return '';
+    const [year, month, day] = dateStr.split('-');
+    return `${day}/${month}`;
+  };
 
   // Custom Tooltip Component
   const CustomTooltip = ({ active, payload, label }: any) => {
@@ -169,7 +203,6 @@ export const DashboardPage = () => {
                     tick={{ fill: '#9ca3af', fontSize: 12 }} 
                     dy={10}
                     minTickGap={30}
-                    // Removed tickFormatter to fix undefined/undefined error
                   />
                   <YAxis 
                     axisLine={false} 
@@ -218,23 +251,33 @@ export const DashboardPage = () => {
             </div>
             <div className="mb-6">
               <span className="text-3xl font-bold text-gray-900">
-                {formatCurrency(totalAssets)}
+                {formatCurrency(netWorth)}
               </span>
               <div className="flex items-center gap-1 mt-1 text-sm text-green-600">
                 <ArrowUpRight size={16} />
-                <span className="font-medium">+0%</span>
+                <span className="font-medium">{netWorthChange >= 0 ? '+' : ''}{netWorthChange.toFixed(1)}%</span>
                 <span className="text-gray-400 ml-1">vs mês anterior</span>
               </div>
             </div>
             
+            {/* Detalhamento do Patrimônio */}
             <div className="space-y-2 pt-4 border-t border-gray-50">
               <div className="flex justify-between text-xs">
                 <span className="text-gray-500 flex items-center gap-1">
                   <div className="w-2 h-2 rounded-full bg-blue-500"></div>
                   Contas
                 </span>
-                <span className="font-medium text-gray-700">{formatCurrency(totalAssets)}</span>
+                <span className="font-medium text-gray-700">{formatCurrency(totalBalance)}</span>
               </div>
+              {totalAssetsValue > 0 && (
+                <div className="flex justify-between text-xs">
+                  <span className="text-gray-500 flex items-center gap-1">
+                    <div className="w-2 h-2 rounded-full bg-purple-500"></div>
+                    Bens/Ativos
+                  </span>
+                  <span className="font-medium text-gray-700">{formatCurrency(totalAssetsValue)}</span>
+                </div>
+              )}
             </div>
           </div>
         </Card>
