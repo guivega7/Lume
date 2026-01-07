@@ -25,6 +25,7 @@ public class DatabaseSeeder implements CommandLineRunner {
     private final AssetRepository assetRepository;
     private final RecurringTransactionRepository recurringRepository;
     private final BudgetRepository budgetRepository;
+    private final CreditCardRepository creditCardRepository;
     private final PasswordEncoder passwordEncoder;
 
     @Override
@@ -33,31 +34,31 @@ public class DatabaseSeeder implements CommandLineRunner {
         try {
             System.out.println("Iniciando DatabaseSeeder...");
             
-            User existingUser = userRepository.findByEmail("demo@lume.com");
+            // Email atualizado para demo@lume.app
+            String demoEmail = "demo@lume.app";
+            User existingUser = userRepository.findByEmail(demoEmail);
 
             if (existingUser != null) {
                 System.out.println("Limpando dados antigos do usuário demo...");
-                // Ordem de deleção importa por causa das chaves estrangeiras
                 transactionRepository.deleteAll(transactionRepository.findByUser(existingUser));
                 assetRepository.deleteAll(assetRepository.findByUser(existingUser));
                 recurringRepository.deleteAll(recurringRepository.findByUser(existingUser));
-                // Budgets também precisam ser deletados se existirem
-                // budgetRepository.deleteAll(budgetRepository.findByUser(existingUser)); // Se tiver implementado
+                creditCardRepository.deleteAll(creditCardRepository.findByUser(existingUser));
+                budgetRepository.deleteAll(budgetRepository.findByUserAndMonthAndYear(existingUser, LocalDate.now().getMonthValue(), LocalDate.now().getYear()));
                 
-                // Contas e Categorias podem ter constraints, mas como deletamos transações antes, deve ser ok
                 accountRepository.deleteAll(accountRepository.findByUser(existingUser));
                 categoryRepository.deleteAll(categoryRepository.findByUser(existingUser));
                 
                 userRepository.delete(existingUser);
-                userRepository.flush(); // Força a deleção no banco
+                userRepository.flush();
             }
 
             System.out.println("Criando novo usuário demo...");
             User newUser = new User();
             newUser.setName("Usuário Demo");
-            newUser.setEmail("demo@lume.com");
+            newUser.setEmail(demoEmail);
             newUser.setPassword(passwordEncoder.encode("demo123"));
-            User demoUser = userRepository.save(newUser); // SALVA O USUÁRIO PRIMEIRO
+            User demoUser = userRepository.save(newUser);
 
             // 2. Criar Conta Bancária
             Account demoAccount = new Account();
@@ -74,8 +75,9 @@ public class DatabaseSeeder implements CommandLineRunner {
             Category catLazer = new Category("Lazer", TransactionType.EXPENSE, demoUser);
             Category catTransporte = new Category("Transporte", TransactionType.EXPENSE, demoUser);
             Category catMoradia = new Category("Moradia", TransactionType.EXPENSE, demoUser);
+            Category catServicos = new Category("Serviços", TransactionType.EXPENSE, demoUser);
             
-            List<Category> categories = Arrays.asList(catSalario, catAlimentacao, catLazer, catTransporte, catMoradia);
+            List<Category> categories = Arrays.asList(catSalario, catAlimentacao, catLazer, catTransporte, catMoradia, catServicos);
             categoryRepository.saveAll(categories);
 
             // 4. Criar Ativos (Patrimônio)
@@ -93,11 +95,50 @@ public class DatabaseSeeder implements CommandLineRunner {
             investments.setUser(demoUser);
             assetRepository.save(investments);
 
-            // 5. Criar Transações
-            LocalDate now = LocalDate.now();
-            Random random = new Random();
+            // 5. Criar Cartão de Crédito
+            CreditCard nubankCard = new CreditCard();
+            nubankCard.setName("Nubank Ultravioleta");
+            nubankCard.setColor("#820ad1");
+            nubankCard.setLastFourDigits("8829");
+            nubankCard.setLimitTotal(new BigDecimal("15000.00"));
+            nubankCard.setLimitUsed(BigDecimal.ZERO);
+            nubankCard.setClosingDay(1);
+            nubankCard.setDueDay(10);
+            nubankCard.setUser(demoUser);
+            nubankCard = creditCardRepository.save(nubankCard);
 
-            // Mês Passado
+            // 6. Criar Transações no Cartão
+            LocalDate now = LocalDate.now();
+            
+            createCardTransaction(demoUser, nubankCard, catServicos, "Apple Store", new BigDecimal("49.90"), now.minusDays(1));
+            createCardTransaction(demoUser, nubankCard, catLazer, "Jantar Outback", new BigDecimal("320.50"), now.minusDays(2));
+            createCardTransaction(demoUser, nubankCard, catTransporte, "Uber Viagem", new BigDecimal("45.20"), now);
+
+            nubankCard.setLimitUsed(new BigDecimal("415.60"));
+            creditCardRepository.save(nubankCard);
+
+            // 7. Criar Despesa Recorrente
+            RecurringTransaction spotify = new RecurringTransaction();
+            spotify.setDescription("Spotify Premium");
+            spotify.setAmount(new BigDecimal("21.90"));
+            spotify.setType(TransactionType.EXPENSE);
+            spotify.setFrequency(Frequency.MONTHLY);
+            spotify.setCategory(catLazer);
+            spotify.setDueDay(15);
+            spotify.setUser(demoUser);
+            recurringRepository.save(spotify);
+
+            // 8. Criar Meta de Gastos
+            Budget foodBudget = new Budget();
+            foodBudget.setCategory(catAlimentacao);
+            foodBudget.setAmount(new BigDecimal("800.00"));
+            foodBudget.setMonth(now.getMonthValue());
+            foodBudget.setYear(now.getYear());
+            foodBudget.setUser(demoUser);
+            budgetRepository.save(foodBudget);
+
+            // 9. Criar Transações na Conta
+            Random random = new Random();
             LocalDate lastMonth = now.minusMonths(1).withDayOfMonth(15);
             for (int i = 0; i < 15; i++) {
                 LocalDate date = lastMonth.plusDays(random.nextInt(10) - 5);
@@ -107,7 +148,6 @@ public class DatabaseSeeder implements CommandLineRunner {
             }
             createTransaction(demoUser, demoAccount, catSalario, "Salário", new BigDecimal("4500.00"), TransactionType.INCOME, lastMonth.withDayOfMonth(5));
 
-            // Mês Atual
             createTransaction(demoUser, demoAccount, catSalario, "Salário", new BigDecimal("4500.00"), TransactionType.INCOME, now.withDayOfMonth(5));
             
             for (int i = 0; i < 20; i++) {
@@ -136,6 +176,18 @@ public class DatabaseSeeder implements CommandLineRunner {
         t.setDescription(description);
         t.setAmount(amount);
         t.setType(type);
+        t.setDate(date);
+        transactionRepository.save(t);
+    }
+
+    private void createCardTransaction(User user, CreditCard card, Category category, String description, BigDecimal amount, LocalDate date) {
+        Transaction t = new Transaction();
+        t.setUser(user);
+        t.setCreditCard(card);
+        t.setCategory(category);
+        t.setDescription(description);
+        t.setAmount(amount);
+        t.setType(TransactionType.EXPENSE);
         t.setDate(date);
         transactionRepository.save(t);
     }

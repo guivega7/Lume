@@ -9,6 +9,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.util.HtmlUtils;
 
 import java.util.List;
 
@@ -29,6 +30,12 @@ public class CategoryController {
     public Category createCategory(@RequestBody Category category) {
         User user = (User) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
         category.setUser(user);
+        
+        // XSS Protection
+        if (category.getName() != null) {
+            category.setName(HtmlUtils.htmlEscape(category.getName()));
+        }
+        
         return categoryRepository.save(category);
     }
 
@@ -42,7 +49,13 @@ public class CategoryController {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied");
         }
 
-        category.setName(categoryDetails.getName());
+        // XSS Protection
+        if (categoryDetails.getName() != null) {
+            category.setName(HtmlUtils.htmlEscape(categoryDetails.getName()));
+        } else {
+            category.setName(categoryDetails.getName());
+        }
+
         category.setType(categoryDetails.getType());
         return categoryRepository.save(category);
     }

@@ -1,5 +1,6 @@
 package com.example.projetofinanceiro.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.Data;
 import java.math.BigDecimal;
@@ -16,4 +17,9 @@ public class Investment {
     private String type; // e.g., STOCK, BOND, CRYPTO, REAL_ESTATE
     private BigDecimal currentValue;
     private BigDecimal investedAmount;
+
+    @ManyToOne
+    @JoinColumn(name = "user_id")
+    @JsonIgnore
+    private User user;
 }

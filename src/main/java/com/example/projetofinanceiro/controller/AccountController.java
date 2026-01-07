@@ -4,6 +4,7 @@ import com.example.projetofinanceiro.model.Account;
 import com.example.projetofinanceiro.model.User;
 import com.example.projetofinanceiro.repository.AccountRepository;
 import com.example.projetofinanceiro.service.AccountService;
+import com.example.projetofinanceiro.service.UsageLimitService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -20,6 +21,7 @@ public class AccountController {
 
     private final AccountService accountService;
     private final AccountRepository accountRepository;
+    private final UsageLimitService usageLimitService;
 
     @GetMapping
     public List<Account> getAllAccounts() {
@@ -30,6 +32,10 @@ public class AccountController {
     @PostMapping
     public Account createAccount(@RequestBody Account account) {
         User user = (User) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        
+        // Check Limits
+        usageLimitService.checkAccountLimit(user);
+
         return accountService.createAccount(account, user);
     }
 
@@ -54,22 +60,7 @@ public class AccountController {
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteAccount(@PathVariable Long id) {
         User user = (User) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
-        Account account = accountRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Account not found"));
-
-        if (!account.getUser().getId().equals(user.getId())) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied");
-        }
-
-        try {
-            accountRepository.delete(account);
-        } catch (Exception e) {
-            // In a real scenario, we might want to cascade delete transactions or prevent deletion
-            // For now, let's assume cascade is not configured and we might get a constraint violation
-            // Ideally, we should delete transactions first or configure JPA CascadeType.REMOVE
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Cannot delete account with linked transactions");
-        }
-        
+        accountService.deleteAccount(id, user);
         return ResponseEntity.noContent().build();
     }
 }

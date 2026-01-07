@@ -16,13 +16,21 @@ public record TransactionDTO(
     CategoryDTO category
 ) {
     public static TransactionDTO fromEntity(Transaction transaction) {
+        String sourceName = "N/A";
+        
+        if (transaction.getCreditCard() != null) {
+            sourceName = "Cartão: " + transaction.getCreditCard().getName();
+        } else if (transaction.getAccount() != null) {
+            sourceName = transaction.getAccount().getName();
+        }
+
         return new TransactionDTO(
             transaction.getId(),
             transaction.getDescription(),
             transaction.getAmount(),
             transaction.getDate(),
             transaction.getType(),
-            transaction.getAccount() != null ? transaction.getAccount().getName() : "N/A",
+            sourceName,
             transaction.getCategory() != null ? CategoryDTO.fromEntity(transaction.getCategory()) : null
         );
     }

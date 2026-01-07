@@ -5,7 +5,10 @@ import com.example.projetofinanceiro.model.User;
 import com.example.projetofinanceiro.repository.AccountRepository;
 import com.example.projetofinanceiro.repository.TransactionRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -42,5 +45,17 @@ public class AccountService {
             account.setInitialBalance(BigDecimal.ZERO);
         }
         return accountRepository.save(account);
+    }
+
+    @Transactional
+    public void deleteAccount(Long id, User user) {
+        Account account = accountRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Account not found"));
+
+        if (!account.getUser().getId().equals(user.getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied");
+        }
+
+        accountRepository.delete(account);
     }
 }
